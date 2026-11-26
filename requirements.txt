@@ -1,0 +1,7 @@
+pandas
+numpy
+scipy
+scikit-learn
+openpyxl
+xmltodict
+euroleague-api

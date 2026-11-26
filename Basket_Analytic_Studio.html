@@ -1,0 +1,145 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Basket Analytics Studio</title><meta name="color-scheme" content="light dark">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--bg:#f4f5f8;--card:#fff;--tx:#14171f;--mu:#6b7280;--bd:#e2e5ec;--ac:#f97316;--bl:#2563eb;--gr:#16a34a;--rd:#dc2626;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1218;--card:#181c25;--tx:#e8eaf0;--mu:#8b93a3;--bd:#272c38}}
+:root[data-theme="dark"]{--bg:#0f1218;--card:#181c25;--tx:#e8eaf0;--mu:#8b93a3;--bd:#272c38}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--bd);background:var(--card)}
+h1{font-size:17px;margin:0}h1 span{color:var(--ac)}h3{margin:0 0 10px;font-size:13px;color:var(--mu);text-transform:uppercase;letter-spacing:.04em}
+nav{display:flex;gap:6px;flex-wrap:wrap;padding:10px 20px}nav button,.btn{border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:7px 14px;border-radius:999px;cursor:pointer;font:inherit}
+nav button.on,.btn{background:var(--ac);border-color:var(--ac);color:#fff}
+main{padding:0 20px 40px;max-width:1300px;margin:auto}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;margin:12px 0}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0}.kpi b{display:block;font-size:22px}.kpi small{color:var(--mu)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}select,input{background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:8px;padding:7px 10px;font:inherit;max-width:100%}
+.scroll{overflow-x:auto;max-height:480px;overflow-y:auto}table{border-collapse:collapse;width:100%;font-size:12.5px}th,td{padding:6px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--bd)}th{position:sticky;top:0;background:var(--card);cursor:pointer;color:var(--mu)}td:first-child,th:first-child{text-align:left}
+.pb{height:8px;border-radius:5px;background:var(--rd);overflow:hidden;margin:6px 0}.pb i{display:block;height:100%;background:var(--bl)}
+.tag{font-size:11px;padding:2px 8px;border-radius:99px;background:var(--bg);color:var(--mu)}.row{display:flex;justify-content:space-between;gap:8px}
+#drop{border:2px dashed var(--bd);border-radius:14px;padding:50px 20px;text-align:center;margin:20px 0;color:var(--mu)}#drop.h{border-color:var(--ac);background:var(--card)}
+canvas{max-height:340px}
+</style></head><body>
+<header><h1>Basket <span>Analytics</span> Studio</h1><div><span id="fn" class="tag"></span> <label class="btn">Cargar Excel<input id="fi" type="file" accept=".xlsx,.xls,.csv" hidden></label></div></header>
+<nav id="nav"></nav><main id="V"><div id="drop">Arrastra aquí tu archivo Excel (.xlsx, .xls, .csv)<br>o pulsa “Cargar Excel”. Todo se procesa en tu navegador.</div></main>
+<script>
+const $=s=>document.querySelector(s),V=$('#V'),N=v=>typeof v==='number',css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const esc=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const f=(v,d=1)=>v==null?'–':N(v)?(Number.isInteger(v)?v:+v.toFixed(d)).toLocaleString('es'):esc(v);
+const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0,PAL=['#f97316','#2563eb','#16a34a','#a855f7','#e11d48','#0891b2'];
+let WB={},K={},CH={};
+const kind=r=>{const c=Object.keys(r[0]||{});return c.includes('Neto')&&c.includes('Fiabilidad')?'imp':c.includes('USG%')&&c.includes('Jugador')?'ply':c.includes('p_home')?'pred':c.includes('P_1er_puesto')?'sim':c.includes('condicion')?'box':c.includes('ortg')&&c.includes('partidos')?'team':'gen'};
+const NAMES={imp:'Impacto',ply:'Jugadores',pred:'Predicciones',sim:'Simulación',team:'Equipos',box:'Histórico',gen:'Explorador'};
+function mk(id,cfg){CH[id]?.destroy();Chart.defaults.color=css('--mu');Chart.defaults.borderColor=css('--bd');cfg.options={maintainAspectRatio:false,...cfg.options};CH[id]=new Chart($('#'+id),cfg)}
+const cv=id=>`<div style="height:320px"><canvas id="${id}"></canvas></div>`;
+const opt=(a,v)=>a.map(x=>`<option${x==v?' selected':''}>${esc(x)}</option>`).join('');
+const kpi=(l,v)=>`<div class="card kpi"><b>${v}</b><small>${l}</small></div>`;
+function tbl(host,rows,cols,heat=[]){let s={k:null,d:-1};const rg={};heat.forEach(h=>{const v=rows.map(x=>x[h]).filter(N);rg[h]=[Math.min(...v),Math.max(...v)]});
+const draw=()=>{const r=[...rows];if(s.k)r.sort((a,b)=>((a[s.k]>b[s.k])-(a[s.k]<b[s.k]))*s.d);
+host.innerHTML='<table><thead><tr>'+cols.map(c=>`<th data-k="${esc(c)}">${esc(c)}${s.k==c?(s.d>0?' ▲':' ▼'):''}</th>`).join('')+'</tr></thead><tbody>'+r.slice(0,300).map(x=>'<tr>'+cols.map(c=>{let st='';if(rg[c]&&N(x[c]))st=` style="background:color-mix(in srgb,var(--ac) ${Math.round((x[c]-rg[c][0])/((rg[c][1]-rg[c][0])||1)*55)}%,transparent)"`;return`<td${st}>${f(x[c])}</td>`}).join('')+'</tr>').join('')+'</tbody></table>'+(r.length>300?`<p class="tag">Mostrando 300 de ${r.length} filas</p>`:'');
+host.querySelectorAll('th').forEach(th=>th.onclick=()=>{const k=th.dataset.k;s=s.k==k?{k,d:-s.d}:{k,d:-1};draw()})};draw()}
+const num=rows=>Object.keys(rows[0]||{}).filter(c=>rows.some(r=>N(r[c])));
+
+async function load(file){try{const wb=XLSX.read(await file.arrayBuffer());WB={};K={};
+wb.SheetNames.forEach(n=>{const r=XLSX.utils.sheet_to_json(wb.Sheets[n],{defval:null});if(r.length){WB[n]=r;const k=kind(r);K[n]=k}});
+$('#fn').textContent=file.name;const nav=$('#nav');const tabs=[['Resumen','res']];
+const first=k=>Object.keys(K).find(n=>K[n]==k);
+['pred','sim','team','box','ply','imp'].forEach(k=>{if(first(k))tabs.push([NAMES[k],k])});tabs.push(['Explorador','gen']);
+nav.innerHTML=tabs.map(t=>`<button data-t="${t[1]}">${t[0]}</button>`).join('');
+nav.querySelectorAll('button').forEach(b=>b.onclick=()=>show(b.dataset.t));show('res')}catch(e){V.innerHTML='<div class="card">No se pudo leer el archivo: '+esc(e.message)+'</div>'}}
+function show(t){document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==t));
+const n=Object.keys(K).find(n=>K[n]==t);({res:vRes,pred:()=>vPred(WB[n]),sim:()=>vSim(WB[n]),team:()=>vTeam(WB[n]),box:()=>vBox(WB[n]),ply:()=>vPly(WB[n]),imp:()=>vImp(WB[n]),gen:vGen})[t]()}
+
+function vRes(){V.innerHTML='<div class="kpis">'+Object.keys(WB).map(n=>kpi(`${esc(n)} · ${Object.keys(WB[n][0]).length} columnas · ${NAMES[K[n]]}`,WB[n].length.toLocaleString('es')+' filas')).join('')+'</div><div class="card"><h3>Hojas detectadas</h3><p>La herramienta reconoce automáticamente predicciones, simulación, resumen de equipos y boxscores. Cualquier otra hoja se puede analizar en <b>Explorador</b>, con calidad de datos, gráficos libres y tabla ordenable.</p></div>'}
+
+function vPred(rows){V.innerHTML=`<div class="bar"><input id="q" placeholder="Buscar equipo…"><select id="so"><option value="date">Orden: fecha</option><option value="eq">Más igualados</option><option value="fav">Favoritos claros</option><option value="tot">Más puntos esperados</option></select></div><div class="g2"><div class="card"><h3>Margen vs total esperado</h3>${cv('c1')}</div><div class="card"><h3>Probabilidad local</h3>${cv('c2')}</div></div><div id="cards" class="grid"></div>`;
+const go=()=>{const q=$('#q').value.toLowerCase(),so=$('#so').value;let r=rows.filter(x=>(x.home+x.away).toLowerCase().includes(q));
+const key={eq:x=>Math.abs(x.p_home-.5),fav:x=>-Math.abs(x.p_home-.5),tot:x=>-x.total_esperado}[so];if(key)r.sort((a,b)=>key(a)-key(b));
+$('#cards').innerHTML=r.slice(0,60).map(x=>`<div class="card"><div class="row"><span class="tag">${esc(x.date)}</span><span class="tag">Total ${f(x.total_esperado)}</span></div><b>${esc(x.home)}</b> <small>${Math.round(x.p_home*100)}%</small><div class="pb"><i style="width:${x.p_home*100}%"></i></div><b>${esc(x.away)}</b> <small>${Math.round((1-x.p_home)*100)}%</small><div class="tag" style="margin-top:6px">Margen esperado ${f(x.margen_esperado)}</div></div>`).join('');
+mk('c1',{type:'scatter',data:{datasets:[{data:r.map(x=>({x:x.total_esperado,y:x.margen_esperado,n:x.home+' vs '+x.away})),backgroundColor:PAL[0]+'aa'}]},options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>c.raw.n}}},scales:{x:{title:{display:true,text:'Total esperado'}},y:{title:{display:true,text:'Margen (local)'}}}}});
+const b=Array.from({length:10},(_,i)=>r.filter(x=>x.p_home>=i/10&&x.p_home<(i+1)/10+(i==9?.01:0)).length);
+mk('c2',{type:'bar',data:{labels:b.map((_,i)=>`${i*10}-${i*10+10}%`),datasets:[{data:b,backgroundColor:PAL[1]}]},options:{plugins:{legend:{display:false}}}})};
+$('#q').oninput=go;$('#so').onchange=go;go()}
+
+function vSim(rows){const cols=Object.keys(rows[0]),pc=cols.filter(c=>c.startsWith('P_'));const r=[...rows].sort((a,b)=>a.rank_medio-b.rank_medio);
+V.innerHTML=`<div class="g2"><div class="card"><h3>Probabilidades por equipo (%)</h3><div style="height:520px"><canvas id="c1"></canvas></div></div><div class="card"><h3>Victorias actuales vs esperadas</h3><div style="height:520px"><canvas id="c2"></canvas></div></div></div><div class="card scroll" id="t"></div>`;
+mk('c1',{type:'bar',data:{labels:r.map(x=>x.equipo.slice(0,22)),datasets:pc.filter(c=>c!='P_ultimo').map((c,i)=>({label:c,data:r.map(x=>x[c]),backgroundColor:PAL[i]}))},options:{indexAxis:'y'}});
+mk('c2',{type:'bar',data:{labels:r.map(x=>x.equipo.slice(0,22)),datasets:[{label:'Actuales',data:r.map(x=>x.victorias_actuales),backgroundColor:PAL[1]},{label:'Esperadas',data:r.map(x=>x.victorias_esperadas),backgroundColor:PAL[0]}]},options:{indexAxis:'y'}});
+tbl($('#t'),r,cols,cols.filter(c=>c!='equipo'))}
+
+function vTeam(rows){const ns=num(rows).filter(c=>!['partidos'].includes(c)),eq=rows.map(r=>r.equipo);
+V.innerHTML=`<div class="bar"><select id="x">${opt(ns,'ortg')}</select><select id="y">${opt(ns,'drtg')}</select><span class="tag" style="align-self:center">Ejes del gráfico de dispersión</span></div><div class="g2"><div class="card"><h3>Mapa de equipos</h3>${cv('c1')}</div><div class="card"><h3>Comparador (percentiles)</h3><div class="bar"><select id="a">${opt(eq,eq[0])}</select><select id="b">${opt(eq,eq[1])}</select></div>${cv('c2')}</div></div><div class="card scroll" id="t"></div>`;
+const lbl={id:'lbl',afterDatasetsDraw(c){const x=c.ctx;x.save();x.fillStyle=css('--tx');x.font='10px system-ui';c.getDatasetMeta(0).data.forEach((p,i)=>x.fillText(c.data.datasets[0].data[i].n.slice(0,14),p.x+6,p.y+3));x.restore()}};
+const sc=()=>{const x=$('#x').value,y=$('#y').value;mk('c1',{type:'scatter',data:{datasets:[{data:rows.map(r=>({x:r[x],y:r[y],n:r.equipo})),backgroundColor:PAL[0]}]},plugins:[lbl],options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${c.raw.n}: ${c.raw.x} / ${c.raw.y}`}}},scales:{x:{title:{display:true,text:x}},y:{title:{display:true,text:y}}}}})};
+const M=[['efg',1],['orb_pct',1],['ftr',1],['tov_pct',-1],['ortg',1],['drtg',-1],['pace',1]].filter(m=>ns.includes(m[0]));
+const pct=(m,v)=>{const a=rows.map(r=>r[m[0]]);const p=a.filter(z=>z<=v).length/a.length*100;return m[1]>0?p:100-p+100/a.length};
+const rd=()=>{const g=n=>rows.find(r=>r.equipo==n);mk('c2',{type:'radar',data:{labels:M.map(m=>m[0]+(m[1]<0?' (inv)':'')),datasets:[$('#a').value,$('#b').value].map((n,i)=>({label:n.slice(0,24),data:M.map(m=>pct(m,g(n)[m[0]])),borderColor:PAL[i],backgroundColor:PAL[i]+'33'}))},options:{scales:{r:{min:0,max:100,ticks:{display:false}}}}})};
+['x','y'].forEach(i=>$('#'+i).onchange=sc);['a','b'].forEach(i=>$('#'+i).onchange=rd);sc();rd();tbl($('#t'),rows,Object.keys(rows[0]),['ortg','drtg','net','efg','pace','G'].filter(c=>ns.includes(c)))}
+
+function vImp(rows0){const pn=Object.keys(K).find(n=>K[n]=='ply'),P={};if(pn)WB[pn].forEach(z=>P[z.Jugador+'|'+z.Equipo]=z);
+const rows=rows0.map(r=>{const z=P[r.Jugador+'|'+r.Equipo]||{};return{...r,PIR:z.PIR,'TS%':z['TS%'],'USG%':z['USG%'],PTS:z.PTS}});
+const ns=num(rows).filter(c=>c!='PJ'),eq=[...new Set(rows.map(r=>r.Equipo))].sort(),AP='Aporte (pts/100)',FA='Si falta (prob. victoria, pp)',col=x=>x=='alta'?PAL[2]:x=='media'?PAL[0]:'#9ca3af';
+V.innerHTML=`<div class="bar"><input id="q" placeholder="Buscar jugador…"><select id="e"><option>Todos los equipos</option>${opt(eq)}</select><select id="fb"><option>Alta y media</option><option>Solo alta</option><option>Todas</option></select><span class="tag" style="align-self:center">Fiabilidad: <b style="color:${PAL[2]}">alta</b> · <b style="color:${PAL[0]}">media</b> · <b>baja</b> (gris)</span></div><div class="kpis" id="k"></div><div class="g2"><div class="card"><h3>Ranking de impacto</h3><div class="bar"><select id="rm">${opt(ns,'Neto')}</select><select id="ro"><option>Mayor</option><option>Menor</option></select></div>${cv('c1')}</div><div class="card"><h3>Ataque vs defensa</h3><div class="bar"><select id="x">${opt(ns,'Ataque')}</select><select id="y">${opt(ns,'Defensa')}</select></div>${cv('c2')}</div></div><div class="card"><h3>Plantilla: aportación al ataque y a la defensa</h3><div class="bar"><select id="et">${opt(eq,eq[0])}</select></div>${cv('c3')}</div><div class="card scroll" style="margin-top:12px" id="t"></div>`;
+const zl={id:'zl',afterDatasetsDraw(c){const{ctx:t,scales:{x:X,y:Y}}=c;t.save();t.strokeStyle=css('--mu');t.setLineDash([4,4]);const px=X.getPixelForValue(0),py=Y.getPixelForValue(0);if(px>X.left&&px<X.right){t.beginPath();t.moveTo(px,Y.top);t.lineTo(px,Y.bottom);t.stroke()}if(py>Y.top&&py<Y.bottom){t.beginPath();t.moveTo(X.left,py);t.lineTo(X.right,py);t.stroke()}t.setLineDash([]);t.fillStyle=css('--tx');t.font='10px system-ui';c.getDatasetMeta(0).data.forEach((p,i)=>{const d=c.data.datasets[0].data[i];if(d.l)t.fillText(d.n.split(',')[0].slice(0,14),p.x+6,p.y+3)});t.restore()}};
+const ok=z=>{const f=$('#fb').value;return f=='Todas'||z.Fiabilidad=='alta'||(f!='Solo alta'&&z.Fiabilidad=='media')};
+const go=()=>{const q=$('#q').value.toLowerCase(),e=$('#e').value,r=rows.filter(z=>ok(z)&&(e.startsWith('Todos')||z.Equipo==e)&&z.Jugador.toLowerCase().includes(q));
+if(!r.length){$('#k').innerHTML='<div class="card">Sin jugadores con esos filtros</div>';return}
+const mx=(c,s=1)=>[...r].sort((a,b)=>s*(b[c]-a[c]))[0],nm=z=>z.Jugador.split(',')[0];
+$('#k').innerHTML=[['Jugadores',r.length],['Mejor neto',nm(mx('Neto'))+' '+f(mx('Neto').Neto)],['Mayor aporte pts/100',nm(mx(AP))+' '+f(mx(AP)[AP])],['Más imprescindible',nm(mx(FA,-1))+' '+f(mx(FA,-1)[FA])+' pp'],['Peor neto',nm(mx('Neto',-1))+' '+f(mx('Neto',-1).Neto)]].map(k=>kpi(k[0],k[1])).join('');
+const m=$('#rm').value,s=$('#ro').value=='Mayor'?-1:1,R=[...r].sort((a,b)=>s*(a[m]-b[m])).slice(0,15);
+mk('c1',{type:'bar',data:{labels:R.map(z=>z.Jugador.slice(0,22)+' · '+z.Equipo.slice(0,10)),datasets:[{label:m,data:R.map(z=>z[m]),backgroundColor:R.map(z=>col(z.Fiabilidad))}]},options:{indexAxis:'y',plugins:{legend:{display:false},tooltip:{callbacks:{afterLabel:c=>'± error '+f(R[c.dataIndex]['± error'])+' · fiabilidad '+R[c.dataIndex].Fiabilidad}}}}});sc();tm()};
+const sc=()=>{const x=$('#x').value,y=$('#y').value,r=rows.filter(z=>ok(z)&&($('#e').value.startsWith('Todos')||z.Equipo==$('#e').value)&&z.Jugador.toLowerCase().includes($('#q').value.toLowerCase())),top=new Set();[x,y].forEach(k=>[...r].sort((a,b)=>Math.abs(b[k])-Math.abs(a[k])).slice(0,6).forEach(z=>top.add(z.Jugador)));
+mk('c2',{type:'scatter',data:{datasets:[{data:r.map(z=>({x:z[x],y:z[y],n:z.Jugador,l:top.has(z.Jugador)})),backgroundColor:r.map(z=>col(z.Fiabilidad)+'cc')}]},plugins:[zl],options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${c.raw.n}: ${c.raw.x} / ${c.raw.y}`}}},scales:{x:{title:{display:true,text:x}},y:{title:{display:true,text:y}}}}})};
+const tm=()=>{const d=rows.filter(z=>z.Equipo==$('#et').value&&ok(z)).sort((a,b)=>b.Neto-a.Neto);
+mk('c3',{type:'bar',data:{labels:d.map(z=>z.Jugador.split(',')[0]),datasets:[{label:'Ataque',data:d.map(z=>z.Ataque),backgroundColor:PAL[0],stack:'s'},{label:'Defensa',data:d.map(z=>z.Defensa),backgroundColor:PAL[1],stack:'s'},{type:'line',label:'Neto',data:d.map(z=>z.Neto),borderColor:css('--tx'),pointRadius:4,showLine:false}]}})};
+['q'].forEach(i=>$('#'+i).oninput=go);['e','fb','rm','ro'].forEach(i=>$('#'+i).onchange=go);['x','y'].forEach(i=>$('#'+i).onchange=sc);$('#et').onchange=tm;
+go();tbl($('#t'),rows,Object.keys(rows[0]),['Neto','Ataque','Defensa',AP,FA])}
+
+function vPly(rows){const ns=num(rows).filter(c=>!['PJ','Tit'].includes(c)),eq=[...new Set(rows.map(r=>r.Equipo))].sort(),mx=Math.max(...rows.map(r=>r.MIN));
+V.innerHTML=`<div class="bar"><input id="q" placeholder="Buscar jugador…"><select id="e"><option>Todos los equipos</option>${opt(eq)}</select><label class="tag" style="align-self:center">Mín. minutos totales: <input id="mn" type="range" min="0" max="${mx}" value="${Math.round(mx*.25)}"> <b id="mv"></b></label></div><div class="kpis" id="k"></div><div class="g2"><div class="card"><h3>Ranking</h3><div class="bar"><select id="rm">${opt(ns,'PIR')}</select><select id="ro"><option>Mejores</option><option>Peores</option></select></div>${cv('c1')}</div><div class="card"><h3>Mapa de jugadores (se etiquetan los extremos)</h3><div class="bar"><select id="x">${opt(ns,'USG%')}</select><select id="y">${opt(ns,'TS%')}</select></div>${cv('c2')}</div></div><div class="card"><h3>Comparador de jugadores (percentiles sobre el filtro actual)</h3><div class="bar"><select id="a"></select><select id="b"></select></div>${cv('c3')}</div><div class="card scroll" style="margin-top:12px" id="t"></div>`;
+const lb2={id:'lb2',afterDatasetsDraw(c){const x=c.ctx;x.save();x.fillStyle=css('--tx');x.font='10px system-ui';c.getDatasetMeta(0).data.forEach((p,i)=>{const d=c.data.datasets[0].data[i];if(d.l)x.fillText(d.n.split(',')[0].slice(0,14),p.x+6,p.y+3)});x.restore()}};
+const RM=[['PTS/40',1],['REB/40',1],['AST/40',1],['TS%',1],['USG%',1],['AST/TOV',1],['STL%',1],['BLK%',1],['TOV%',-1]].filter(m=>ns.includes(m[0]));
+let r=[];const rd=()=>{const g=n=>r.find(z=>z.Jugador==n);if(!g($('#a').value))return;const pc=(m,v)=>{const a=r.map(z=>z[m[0]]);const p=a.filter(z=>z<=v).length/a.length*100;return m[1]>0?p:100-p+100/a.length};
+mk('c3',{type:'radar',data:{labels:RM.map(m=>m[0]+(m[1]<0?' (inv)':'')),datasets:[$('#a').value,$('#b').value].map((n,i)=>({label:n,data:RM.map(m=>pc(m,g(n)[m[0]])),borderColor:PAL[i],backgroundColor:PAL[i]+'33'}))},options:{scales:{r:{min:0,max:100,ticks:{display:false}}}}});sc()};
+const sc=()=>{const x=$('#x').value,y=$('#y').value,A=$('#a').value,B=$('#b').value;const top=new Set();[x,y].forEach(k=>[...r].sort((p,q)=>q[k]-p[k]).slice(0,6).forEach(z=>top.add(z.Jugador)));
+mk('c2',{type:'scatter',data:{datasets:[{data:r.map(z=>({x:z[x],y:z[y],n:z.Jugador,l:top.has(z.Jugador)||z.Jugador==A||z.Jugador==B})),backgroundColor:r.map(z=>z.Jugador==A?PAL[0]:z.Jugador==B?PAL[1]:css('--mu')+'88'),pointRadius:r.map(z=>z.Jugador==A||z.Jugador==B?7:4)}]},plugins:[lb2],options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${c.raw.n}: ${c.raw.x} / ${c.raw.y}`}}},scales:{x:{title:{display:true,text:x}},y:{title:{display:true,text:y}}}}})};
+const go=()=>{const q=$('#q').value.toLowerCase(),e=$('#e').value,mn=+$('#mn').value;$('#mv').textContent=mn;r=rows.filter(z=>(e.startsWith('Todos')||z.Equipo==e)&&z.Jugador.toLowerCase().includes(q)&&z.MIN>=mn);
+if(!r.length){$('#k').innerHTML='<div class="card">Sin jugadores con esos filtros</div>';return}
+const top=(c)=>[...r].sort((p,q)=>q[c]-p[c])[0];$('#k').innerHTML=[['Jugadores',r.length],['Mejor PIR',top('PIR').Jugador.split(',')[0]+' '+f(top('PIR').PIR)],['Mejor TS%',top('TS%').Jugador.split(',')[0]+' '+f(top('TS%')['TS%'])],['Máx. anotador',top('PTS').Jugador.split(',')[0]+' '+f(top('PTS').PTS)],['Mayor USG%',top('USG%').Jugador.split(',')[0]+' '+f(top('USG%')['USG%'])]].map(k=>kpi(k[0],k[1])).join('');
+const m=$('#rm').value,s=$('#ro').value=='Mejores'?-1:1,R=[...r].sort((p,q)=>s*(p[m]-q[m])).slice(0,15);
+mk('c1',{type:'bar',data:{labels:R.map(z=>z.Jugador.slice(0,22)+' · '+z.Equipo.slice(0,10)),datasets:[{label:m,data:R.map(z=>z[m]),backgroundColor:PAL[0]}]},options:{indexAxis:'y',plugins:{legend:{display:false}}}});
+const nm=r.map(z=>z.Jugador),sa=$('#a').value,sb=$('#b').value,bs=[...r].sort((p,q)=>q.PIR-p.PIR);$('#a').innerHTML=opt(nm,nm.includes(sa)?sa:bs[0].Jugador);$('#b').innerHTML=opt(nm,nm.includes(sb)?sb:(bs[1]||bs[0]).Jugador);
+rd();tbl($('#t'),r,Object.keys(rows[0]),['PIR','PTS','TS%','eFG%','USG%','+/-','AST/TOV'].filter(c=>ns.includes(c)))};
+['q','mn'].forEach(i=>$('#'+i).oninput=go);['e','rm','ro'].forEach(i=>$('#'+i).onchange=go);['x','y'].forEach(i=>$('#'+i).onchange=sc);['a','b'].forEach(i=>$('#'+i).onchange=rd);go()}
+
+function vBox(rows){const u=c=>[...new Set(rows.map(r=>r[c]))].sort(),T=u('equipo'),mets=['ortg','drtg','pts','pts_rival','efg','tov_pct','orb_pct','pace','ftr','t3_pct','ast','reb'].filter(m=>m in rows[0]);
+V.innerHTML=`<div class="bar"><select id="t">${opt(T,T.includes('REAL MADRID')?'REAL MADRID':T[0])}</select><select id="s"><option>Todas</option>${opt(u('temporada'))}</select><select id="r"><option>Todos los rivales</option>${opt(u('rival'))}</select><select id="m">${opt(mets,'ortg')}</select><select id="w">${opt([3,5,10,20],5)}</select></div><div class="kpis" id="k"></div><div class="g2"><div class="card"><h3>Evolución (puntos y media móvil)</h3>${cv('c1')}</div><div class="card"><h3>Local vs visitante</h3>${cv('c2')}</div></div><div class="card scroll" id="tb"></div>`;
+const go=()=>{const t=$('#t').value,s=$('#s').value,rv=$('#r').value,m=$('#m').value,w=+$('#w').value;
+const d=rows.filter(r=>r.equipo==t&&(s=='Todas'||r.temporada==s)&&(rv.startsWith('Todos')||r.rival==rv)).sort((a,b)=>a.fecha>b.fecha?1:-1);
+const W=x=>x.filter(r=>r.resultado=='G').length,av=(x,c)=>mean(x.map(r=>r[c]).filter(N));
+$('#k').innerHTML=[['Partidos',d.length],['Victorias',W(d)],['% victorias',d.length?Math.round(W(d)/d.length*100)+'%':'–'],['Puntos',f(av(d,'pts'))],['ORtg',f(av(d,'ortg'))],['DRtg',f(av(d,'drtg'))],['Net',f(av(d,'ortg')-av(d,'drtg'))]].map(x=>kpi(x[0],x[1])).join('');
+const v=d.map(r=>r[m]);mk('c1',{type:'line',data:{labels:d.map(r=>r.fecha),datasets:[{label:m,data:v,borderColor:PAL[1]+'66',pointRadius:2,tension:.2},{label:'Media móvil',data:v.map((_,i)=>mean(v.slice(Math.max(0,i-w+1),i+1))),borderColor:PAL[0],pointRadius:0,borderWidth:3,tension:.3}]},options:{scales:{x:{ticks:{maxTicksLimit:8}}}}});
+const L=d.filter(r=>r.condicion=='Local'),Vv=d.filter(r=>r.condicion!='Local'),g=x=>[x.length?W(x)/x.length*100:0,av(x,'ortg'),av(x,'drtg'),av(x,'efg')];
+mk('c2',{type:'bar',data:{labels:['% victorias','ORtg','DRtg','eFG%'],datasets:[{label:'Local',data:g(L),backgroundColor:PAL[0]},{label:'Visitante',data:g(Vv),backgroundColor:PAL[1]}]}});
+const by={};d.forEach(r=>(by[r.temporada]??=[]).push(r));
+tbl($('#tb'),Object.entries(by).map(([s,x])=>({temporada:+s,PJ:x.length,G:W(x),P:x.length-W(x),pts:av(x,'pts'),pts_rival:av(x,'pts_rival'),ortg:av(x,'ortg'),drtg:av(x,'drtg'),net:av(x,'ortg')-av(x,'drtg'),efg:av(x,'efg')})),['temporada','PJ','G','P','pts','pts_rival','ortg','drtg','net','efg'],['ortg','net','efg'])};
+['t','s','r','m','w'].forEach(i=>$('#'+i).onchange=go);go()}
+
+function vGen(){const ns=Object.keys(WB);V.innerHTML=`<div class="bar"><select id="sh">${opt(ns,ns[0])}</select><input id="q" placeholder="Filtrar filas…"></div><div class="card scroll" id="qa"></div><div class="bar"><select id="ty"><option>barras</option><option>línea</option><option>dispersión</option><option>histograma</option></select><select id="gx"></select><select id="gy"></select></div><div class="card">${cv('c1')}</div><div class="card scroll" style="margin-top:12px" id="tb"></div>`;
+let rows;const sh=()=>{rows=WB[$('#sh').value];const cs=Object.keys(rows[0]),nm=num(rows);$('#gx').innerHTML=opt(cs,cs[0]);$('#gy').innerHTML=opt(nm,nm[0]);
+const qa=cs.map(c=>{const v=rows.map(r=>r[c]),nn=v.filter(x=>x!=null),nu=nn.filter(N),m=mean(nu),sd=Math.sqrt(mean(nu.map(x=>(x-m)**2)));return{columna:c,tipo:nu.length>nn.length/2?'número':'texto',nulos_pct:+(100*(1-nn.length/v.length)).toFixed(1),unicos:new Set(nn).size,min:nu.length?Math.min(...nu):null,max:nu.length?Math.max(...nu):null,media:nu.length?m:null,outliers:nu.length&&sd?nu.filter(x=>Math.abs(x-m)>3*sd).length:null}});
+tbl($('#qa'),qa,Object.keys(qa[0]),['nulos_pct','outliers']);fl()};
+const fl=()=>{const q=$('#q').value.toLowerCase(),r=rows.filter(x=>!q||Object.values(x).join(' ').toLowerCase().includes(q));tbl($('#tb'),r,Object.keys(rows[0]));ch(r)};
+const ch=r=>{const t=$('#ty').value,x=$('#gx').value,y=$('#gy').value;let cfg;
+if(t=='histograma'){const v=r.map(z=>z[y]).filter(N),a=Math.min(...v),b=Math.max(...v),w=(b-a)/20||1,h=Array(20).fill(0);v.forEach(z=>h[Math.min(19,Math.floor((z-a)/w))]++);cfg={type:'bar',data:{labels:h.map((_,i)=>f(a+i*w)),datasets:[{label:y,data:h,backgroundColor:PAL[2]}]}}}
+else if(t=='dispersión')cfg={type:'scatter',data:{datasets:[{label:x+' / '+y,data:r.map(z=>({x:z[x],y:z[y]})).filter(p=>N(p.x)&&N(p.y)),backgroundColor:PAL[0]+'99'}]}};
+else if(t=='línea'){const d=r.slice(0,400);cfg={type:'line',data:{labels:d.map(z=>z[x]),datasets:[{label:y,data:d.map(z=>z[y]),borderColor:PAL[1],pointRadius:1}]},options:{scales:{x:{ticks:{maxTicksLimit:8}}}}}}
+else{const g=new Map();r.forEach(z=>{if(N(z[y])){const a=g.get(z[x])||[];a.push(z[y]);g.set(z[x],a)}});const e=[...g].map(([k,v])=>[k,mean(v)]).sort((a,b)=>b[1]-a[1]).slice(0,25);cfg={type:'bar',data:{labels:e.map(z=>String(z[0]).slice(0,24)),datasets:[{label:'Media de '+y+' por '+x,data:e.map(z=>z[1]),backgroundColor:PAL[0]}]}}}
+mk('c1',cfg)};
+$('#sh').onchange=sh;$('#q').oninput=fl;['ty','gx','gy'].forEach(i=>$('#'+i).onchange=()=>fl());sh()}
+
+$('#fi').onchange=e=>e.target.files[0]&&load(e.target.files[0]);
+const dz=document.body;dz.ondragover=e=>{e.preventDefault();$('#drop')?.classList.add('h')};dz.ondragleave=()=>$('#drop')?.classList.remove('h');dz.ondrop=e=>{e.preventDefault();e.dataTransfer.files[0]&&load(e.dataTransfer.files[0])};
+</script></body></html>

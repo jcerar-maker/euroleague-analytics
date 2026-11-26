@@ -1,0 +1,25 @@
+# Entorno virtual
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Datos descargados y resultados generados (se regeneran con los scripts)
+boxscore_cache/
+raw_*.csv
+games.csv
+boxscores.csv
+boxscore_sample.json
+euroleague_*.csv
+euroleague_resultados.xlsx
+jugadores_*.csv
+impacto_*.csv
+*.xlsx
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+demo_*.csv
+backtest_detalle.csv
